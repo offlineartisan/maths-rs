@@ -1912,7 +1912,17 @@ pub fn cubic_tangent<T: Float, V: VecN<T> + NumberOps<T> + VecFloatOps<T>>(p1: V
 }
 
 /// returns the morten order index from `x,y` position
+#[inline]
 pub fn morton_xy(x: u64, y: u64) -> u64 {
+    #[cfg(all(target_arch = "x86_64", target_feature = "bmi2"))]
+    if (x | y) <= u32::MAX as u64 {
+        use std::arch::x86_64::_pdep_u64;
+        // SAFETY: `bmi2` target feature is enabled at compile time.
+        return unsafe {
+            _pdep_u64(x, 0x5555_5555_5555_5555) | _pdep_u64(y, 0xAAAA_AAAA_AAAA_AAAA)
+        };
+    }
+
     let mut x = x;
     x = (x | (x << 16)) & 0x0000FFFF0000FFFF;
     x = (x | (x << 8)) & 0x00FF00FF00FF00FF;
@@ -1931,6 +1941,7 @@ pub fn morton_xy(x: u64, y: u64) -> u64 {
 }
 
 /// returns the morten order index from `x,y,z` position
+#[inline]
 pub fn morton_xyz(x: u64, y: u64, z: u64) -> u64 {
     let mut x = x;
     x = (x | (x << 16)) & 0xFFFF00000000FFFF;
@@ -1954,35 +1965,86 @@ pub fn morton_xyz(x: u64, y: u64, z: u64) -> u64 {
 }
 
 /// returns the number even bits extracted from `x` as set bits in the return; value `0b010101` returns `0b111`
+#[inline]
 pub fn morton_1(x: u64) -> u64 {
-    let mut x = x & 0x5555555555555555;
-    x = (x | (x >> 1)) & 0x3333333333333333;
-    x = (x | (x >> 2)) & 0x0F0F0F0F0F0F0F0F;
-    x = (x | (x >> 4)) & 0x00FF00FF00FF00FF;
-    x = (x | (x >> 8)) & 0x0000FFFF0000FFFF;
-    x = (x | (x >> 16)) & 0x00000000FFFFFFFF;
-    x
+    #[cfg(all(target_arch = "x86_64", target_feature = "bmi2"))]
+    {
+        use std::arch::x86_64::_pext_u64;
+        // SAFETY: `bmi2` target feature is enabled at compile time.
+        unsafe { _pext_u64(x, 0x5555_5555_5555_5555) }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "bmi2")))]
+    {
+        let mut x = x & 0x5555555555555555;
+        x = (x | (x >> 1)) & 0x3333333333333333;
+        x = (x | (x >> 2)) & 0x0F0F0F0F0F0F0F0F;
+        x = (x | (x >> 4)) & 0x00FF00FF00FF00FF;
+        x = (x | (x >> 8)) & 0x0000FFFF0000FFFF;
+        x = (x | (x >> 16)) & 0x00000000FFFFFFFF;
+        x
+    }
 }
 
 /// returns the number of bits divisible by 3 in `x`. value `0b001001001` returns `0b111`
+#[inline]
 pub fn morton_2(x: u64) -> u64 {
-    let mut x = x & 0x9249249249249249;
-    x = (x | (x >> 2)) & 0x30C30C30C30C30C3;
-    x = (x | (x >> 4)) & 0xF00F00F00F00F;
-    x = (x | (x >> 8)) & 0xFF0000FF0000FF;
-    x = (x | (x >> 16)) &  0xFFFF00000000FFFF;
-    x = (x | (x >> 32)) & 0x00000000FFFFFFFF;
-    x
+    #[cfg(all(target_arch = "x86_64", target_feature = "bmi2"))]
+    {
+        use std::arch::x86_64::_pext_u64;
+        // SAFETY: `bmi2` target feature is enabled at compile time.
+        unsafe { _pext_u64(x, 0x0249_2492_4924_9249) }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "bmi2")))]
+    {
+        let mut x = x & 0x9249249249249249;
+        x = (x | (x >> 2)) & 0x30C30C30C30C30C3;
+        x = (x | (x >> 4)) & 0xF00F00F00F00F;
+        x = (x | (x >> 8)) & 0xFF0000FF0000FF;
+        x = (x | (x >> 16)) &  0xFFFF00000000FFFF;
+        x = (x | (x >> 32)) & 0x00000000FFFFFFFF;
+        x
+    }
 }
 
 /// returns the `x,y` grid position for morten order index `d`
+#[cfg_attr(all(target_arch = "x86_64", target_feature = "bmi2"), inline)]
 pub fn morton_to_xy(d: u64) -> (u64, u64) {
-    (morton_1(d), morton_1(d >> 1))
+    #[cfg(all(target_arch = "x86_64", target_feature = "bmi2"))]
+    {
+        use std::arch::x86_64::_pext_u64;
+        // SAFETY: `bmi2` target feature is enabled at compile time.
+        unsafe {
+            (
+                _pext_u64(d, 0x5555_5555_5555_5555),
+                _pext_u64(d, 0xAAAA_AAAA_AAAA_AAAA),
+            )
+        }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "bmi2")))]
+    {
+        (morton_1(d), morton_1(d >> 1))
+    }
 }
 
 /// returns the `x,y,z` grid position for morten order index `d`
+#[cfg_attr(all(target_arch = "x86_64", target_feature = "bmi2"), inline)]
 pub fn morton_to_xyz(d: u64) -> (u64, u64, u64) {
-    (morton_2(d), morton_2(d >> 1), morton_2(d >> 2))
+    #[cfg(all(target_arch = "x86_64", target_feature = "bmi2"))]
+    {
+        use std::arch::x86_64::_pext_u64;
+        // SAFETY: `bmi2` target feature is enabled at compile time.
+        unsafe {
+            (
+                _pext_u64(d, 0x0249_2492_4924_9249),
+                _pext_u64(d, 0x0492_4924_9249_2492),
+                _pext_u64(d, 0x0924_9249_2492_4924),
+            )
+        }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "bmi2")))]
+    {
+        (morton_2(d), morton_2(d >> 1), morton_2(d >> 2))
+    }
 }
 
 /// remap `v` within `in_start` -> `in_end` range to the new range `out_start` -> `out_end`

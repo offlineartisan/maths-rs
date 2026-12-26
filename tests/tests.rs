@@ -3913,6 +3913,90 @@ fn morton() {
 }
 
 #[test]
+fn morton_bit_exact_parity() {
+    fn ref_morton_xy(mut x: u64, mut y: u64) -> u64 {
+        x = (x | (x << 16)) & 0x0000FFFF0000FFFF;
+        x = (x | (x << 8)) & 0x00FF00FF00FF00FF;
+        x = (x | (x << 4)) & 0x0F0F0F0F0F0F0F0F;
+        x = (x | (x << 2)) & 0x3333333333333333;
+        x = (x | (x << 1)) & 0x5555555555555555;
+
+        y = (y | (y << 16)) & 0x0000FFFF0000FFFF;
+        y = (y | (y << 8)) & 0x00FF00FF00FF00FF;
+        y = (y | (y << 4)) & 0x0F0F0F0F0F0F0F0F;
+        y = (y | (y << 2)) & 0x3333333333333333;
+        y = (y | (y << 1)) & 0x5555555555555555;
+
+        x | (y << 1)
+    }
+
+    fn ref_morton_1(x: u64) -> u64 {
+        let mut x = x & 0x5555555555555555;
+        x = (x | (x >> 1)) & 0x3333333333333333;
+        x = (x | (x >> 2)) & 0x0F0F0F0F0F0F0F0F;
+        x = (x | (x >> 4)) & 0x00FF00FF00FF00FF;
+        x = (x | (x >> 8)) & 0x0000FFFF0000FFFF;
+        x = (x | (x >> 16)) & 0x00000000FFFFFFFF;
+        x
+    }
+
+    fn ref_morton_2(x: u64) -> u64 {
+        let mut x = x & 0x9249249249249249;
+        x = (x | (x >> 2)) & 0x30C30C30C30C30C3;
+        x = (x | (x >> 4)) & 0xF00F00F00F00F;
+        x = (x | (x >> 8)) & 0xFF0000FF0000FF;
+        x = (x | (x >> 16)) & 0xFFFF00000000FFFF;
+        x = (x | (x >> 32)) & 0x00000000FFFFFFFF;
+        x
+    }
+
+    // All single-bit patterns plus boundary values.
+    let mut samples = vec![0u64, 1, u32::MAX as u64, (u32::MAX as u64) + 1, u64::MAX];
+    for b in 0..64 {
+        samples.push(1u64 << b);
+        samples.push(!(1u64 << b));
+    }
+    for &v in &samples {
+        assert_eq!(morton_1(v), ref_morton_1(v));
+        assert_eq!(morton_2(v), ref_morton_2(v));
+        assert_eq!(morton_to_xy(v), (ref_morton_1(v), ref_morton_1(v >> 1)));
+        assert_eq!(
+            morton_to_xyz(v),
+            (ref_morton_2(v), ref_morton_2(v >> 1), ref_morton_2(v >> 2))
+        );
+        assert_eq!(morton_xy(v, 0), ref_morton_xy(v, 0));
+        assert_eq!(morton_xy(0, v), ref_morton_xy(0, v));
+        assert_eq!(morton_xy(v, v), ref_morton_xy(v, v));
+    }
+
+    // Deterministic xorshift64* sweep covering 32-bit coordinates and full 64-bit codes.
+    let mut state: u64 = 0x9e3779b97f4a7c15;
+    let mut next = || {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        state.wrapping_mul(0x2545F4914F6CDD1D)
+    };
+    for _ in 0..10_000 {
+        let a = next();
+        let b = next();
+        assert_eq!(morton_1(a), ref_morton_1(a));
+        assert_eq!(morton_2(a), ref_morton_2(a));
+        assert_eq!(morton_to_xy(a), (ref_morton_1(a), ref_morton_1(a >> 1)));
+        assert_eq!(
+            morton_to_xyz(a),
+            (ref_morton_2(a), ref_morton_2(a >> 1), ref_morton_2(a >> 2))
+        );
+        let x32 = a & 0xFFFF_FFFF;
+        let y32 = b & 0xFFFF_FFFF;
+        let code = morton_xy(x32, y32);
+        assert_eq!(code, ref_morton_xy(x32, y32));
+        assert_eq!(morton_to_xy(code), (x32, y32));
+        assert_eq!(morton_xy(a, b), ref_morton_xy(a, b));
+    }
+}
+
+#[test]
 fn swizzle() {
     // v2-v2
     let v2 = vec2f(1.0, 0.0);
